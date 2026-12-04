@@ -150,9 +150,11 @@ function FormEntry({
             >
               <option value="">...</option>
               <option value="Applied">Applied</option>
-              <option value="Interview">Interview</option>
+              <option value="Interviewing">Interviewing</option>
+              <option value="Round 2">Round 2</option>
               <option value="Offer">Offer</option>
               <option value="Rejected">Rejected</option>
+              <option value="Withdrawn">Withdrawn</option>
             </select>
           </div>
 

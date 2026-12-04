@@ -19,16 +19,29 @@
         return metaTitle || document.title || '';
     }
 
-    function detect() {
+    function detect(onComplete) {
         try {
             chrome.storage.local.get({ enabled: true }, (res) => {
                 if (!res.enabled) {
                     LOG('extension disabled, skipping detection for', location.href);
-                    chrome.runtime.sendMessage({ type: 'PAGE_DETECTION', payload: { supported: false, title: document.title || '', url: location.href } });
+                    const payload = {
+                        supported: false,
+                        title: document.title || '',
+                        url: location.href
+                    };
+                    chrome.runtime.sendMessage(
+                        { type: 'PAGE_DETECTION', payload },
+                        () => onComplete?.(payload)
+                    );
                     return;
                 }
 
-                const details = typeof window.extractJobDetails === 'function' ? window.extractJobDetails() : {};
+                const details = typeof window.extractJobDetails === 'function'
+                    ? window.extractJobDetails()
+                    : {};
+                const applicationStatus = typeof window.extractApplicationStatus === 'function'
+                    ? window.extractApplicationStatus()
+                    : null;
                 const bodyText = (document.body && document.body.innerText) || '';
                 const title = details.job_title || getTitle();
                 const markers = /requisition|jobPosting|apply|job|requisitionId|JR-\d{4,}/i;
@@ -43,13 +56,18 @@
                     url: location.href,
                     requisitionId,
                     detectedAt: Date.now(),
-                    ...details
+                    ...details,
+                    ...(applicationStatus || {})
                 };
                 LOG('detect =>', payload);
-                chrome.runtime.sendMessage({ type: 'PAGE_DETECTION', payload });
+                chrome.runtime.sendMessage(
+                    { type: 'PAGE_DETECTION', payload },
+                    () => onComplete?.(payload)
+                );
             });
         } catch (err) {
             LOG('detect error', err);
+            onComplete?.(null);
         }
     }
 
@@ -72,8 +90,8 @@
 
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (msg?.type === 'RUN_DETECTION') {
-            detect();
-            sendResponse({ ok: true });
+            detect(sendResponse);
+            return true;
         }
     });
 })();

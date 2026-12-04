@@ -2,6 +2,7 @@ from django.urls import path
 from .views import (
     JobApplicationListCreateView,
     JobApplicationDetailView,
+    WorkdayStatusUpdateView,
     ReminderListCreateView,
     ReminderDetailView,
 )
@@ -12,6 +13,11 @@ urlpatterns = [
         "job-applications/",
         JobApplicationListCreateView.as_view(),
         name="job-application-list-create"
+    ),
+    path(
+        "job-applications/status/",
+        WorkdayStatusUpdateView.as_view(),
+        name="job-application-status-update"
     ),
     path(
         "job-applications/<int:job_id>/",
