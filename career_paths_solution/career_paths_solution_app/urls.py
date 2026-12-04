@@ -2,16 +2,22 @@ from django.urls import path
 from .views import (
     JobApplicationListCreateView,
     JobApplicationDetailView,
+    WorkdayStatusUpdateView,
     ReminderListCreateView,
     ReminderDetailView,
 )
-from .auth_views import RegisterView, LoginView, LogoutView, CSRFTokenView, CurrentUserView
+from .auth_views import RegisterView, LoginView, LogoutView, CSRFTokenView, CurrentUserView, ExtensionLoginView
 
 urlpatterns = [
     path(
         "job-applications/",
         JobApplicationListCreateView.as_view(),
         name="job-application-list-create"
+    ),
+    path(
+        "job-applications/status/",
+        WorkdayStatusUpdateView.as_view(),
+        name="job-application-status-update"
     ),
     path(
         "job-applications/<int:job_id>/",
@@ -37,6 +43,11 @@ urlpatterns = [
         "auth/login/",
         LoginView.as_view(),
         name="auth-login"
+    ),
+    path(
+        "auth/extension-login/",
+        ExtensionLoginView.as_view(),
+        name="auth-extension-login"
     ),
     path(
         "auth/logout/",

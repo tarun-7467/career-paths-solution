@@ -16,8 +16,11 @@ import { reminders } from '../pages/mockData';
 const STATUS_COLORS = {
   Applied: '#57f442',   // green
   Interview: '#4285F4', // blue
+  Interviewing: '#4285F4',
+  'Round 2': '#7E57C2',
   Offer: '#0b4802',     // green
   Rejected: '#EA4335',  // red
+  Withdrawn: '#9E9E9E',
 };
 
 function buildCalendarEvents(applications) {

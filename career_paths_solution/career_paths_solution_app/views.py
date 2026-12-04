@@ -2,13 +2,19 @@ import hashlib
 from urllib.parse import urlsplit
 
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from .models import JobApplication, Reminder
-from .serializers import JobApplicationSerializer, ReminderSerializer
+from .models import JobApplication, JobStatusEvent, Reminder
+from .serializers import (
+    JobApplicationSerializer,
+    ReminderSerializer,
+    WorkdayStatusUpdateSerializer,
+)
 from .authentication import AppSessionAuthentication, ExtensionTokenAuthentication
 
 
@@ -32,6 +38,54 @@ def build_stable_job_key(requisition_id, job_url):
     return hashlib.sha256(identifier.encode("utf-8")).hexdigest()
 
 
+def find_application_for_status_update(user, requisition_id, job_url):
+    applications = JobApplication.objects.select_for_update().filter(user=user)
+
+    if requisition_id and job_url:
+        stable_job_key = build_stable_job_key(requisition_id, job_url)
+        existing = applications.filter(stable_job_key=stable_job_key).first()
+        if existing:
+            return existing
+
+    if requisition_id:
+        candidates = list(
+            applications.filter(
+                Q(requisition_id__iexact=requisition_id)
+                | Q(job_url__icontains=requisition_id)
+            ).order_by("job_id")
+        )
+        if len(candidates) == 1:
+            return candidates[0]
+
+        exact_url_matches = [
+            application
+            for application in candidates
+            if job_url and application.job_url == job_url
+        ]
+        if len(exact_url_matches) == 1:
+            return exact_url_matches[0]
+
+    if job_url:
+        exact_url_matches = list(applications.filter(job_url=job_url)[:2])
+        if len(exact_url_matches) == 1:
+            return exact_url_matches[0]
+
+    return None
+
+
+def record_status_change(application, previous_status, source=None, notes=None):
+    if application.status == previous_status:
+        return
+
+    JobStatusEvent.objects.create(
+        job=application,
+        previous_status=previous_status,
+        new_status=application.status,
+        source=source,
+        notes=notes or None,
+    )
+
+
 class JobApplicationListCreateView(generics.ListCreateAPIView):
     serializer_class = JobApplicationSerializer
     authentication_classes = [ExtensionTokenAuthentication, AppSessionAuthentication]
@@ -41,10 +95,6 @@ class JobApplicationListCreateView(generics.ListCreateAPIView):
         return JobApplication.objects.select_related("user").filter(
             user=self.request.user
         )
-
-    def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
-
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -105,6 +155,80 @@ class JobApplicationListCreateView(generics.ListCreateAPIView):
         )
 
 
+class WorkdayStatusUpdateView(APIView):
+    authentication_classes = [ExtensionTokenAuthentication, AppSessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = WorkdayStatusUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        update_data = serializer.validated_data
+        requisition_id = update_data.get("requisition_id", "").strip()
+        job_url = update_data.get("job_url", "").strip()
+
+        if not requisition_id and not job_url:
+            return Response(
+                {"detail": "A requisition ID or job URL is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            application = find_application_for_status_update(
+                request.user, requisition_id, job_url
+            )
+            if application is None:
+                requisition_matches = (
+                    JobApplication.objects.filter(
+                        user=request.user,
+                        requisition_id__iexact=requisition_id,
+                    ).count()
+                    if requisition_id
+                    else 0
+                )
+                message = (
+                    "Multiple saved jobs share this requisition ID; the exact posting URL did not match."
+                    if requisition_matches > 1
+                    else "No saved job matched this requisition ID or exact posting URL."
+                )
+                return Response(
+                    {"detail": message},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if update_data["preview"]:
+                return Response(
+                    {
+                        "job_id": application.job_id,
+                        "current_status": application.status,
+                        "detected_status": update_data["status"],
+                        "would_change": application.status != update_data["status"],
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            previous_status = application.status
+            application.status = update_data["status"]
+            changed = application.status != previous_status
+            if changed:
+                application.save(update_fields=["status"])
+                record_status_change(
+                    application,
+                    previous_status,
+                    source="workday_portal",
+                    notes=update_data.get("stage_text"),
+                )
+
+        return Response(
+            {
+                "job_id": application.job_id,
+                "previous_status": previous_status,
+                "status": application.status,
+                "changed": changed,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class JobApplicationDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = JobApplicationSerializer
 
@@ -119,6 +243,7 @@ class JobApplicationDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         application = serializer.instance
+        previous_status = application.status
         requisition_id = serializer.validated_data.get(
             "requisition_id", application.requisition_id
         )
@@ -126,7 +251,13 @@ class JobApplicationDetailView(generics.RetrieveUpdateDestroyAPIView):
             "job_url", application.job_url
         )
         stable_job_key = build_stable_job_key(requisition_id, job_url)
-        serializer.save(stable_job_key=stable_job_key)
+        with transaction.atomic():
+            serializer.save(stable_job_key=stable_job_key)
+            record_status_change(
+                application,
+                previous_status,
+                source="dashboard",
+            )
 
 
 class ReminderListCreateView(generics.ListCreateAPIView):

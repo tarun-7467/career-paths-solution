@@ -71,6 +71,26 @@ class JobApplication(models.Model):
         managed = False
         db_table = "job_applications"
 
+
+class JobStatusEvent(models.Model):
+    event_id = models.BigAutoField(primary_key=True)
+    job = models.ForeignKey(
+        JobApplication,
+        on_delete=models.CASCADE,
+        db_column="job_id",
+        related_name="status_events",
+    )
+    previous_status = models.CharField(max_length=50)
+    new_status = models.CharField(max_length=50)
+    changed_at = models.DateTimeField(default=timezone.now)
+    source = models.TextField(null=True, blank=True)
+    notes = models.TextField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "job_status_events"
+
+
 class Reminder(models.Model):
     reminder_id = models.AutoField(primary_key=True)
 
