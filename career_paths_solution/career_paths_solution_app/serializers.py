@@ -26,6 +26,14 @@ class JobApplicationSerializer(serializers.ModelSerializer):
         read_only_fields = ["job_id", "user", "stable_job_key", "created_at"]
 
 
+class WorkdayStatusUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=JobApplication.STATUS_CHOICES)
+    requisition_id = serializers.CharField(required=False, allow_blank=True)
+    job_url = serializers.CharField(required=False, allow_blank=True)
+    stage_text = serializers.CharField(required=False, allow_blank=True)
+    preview = serializers.BooleanField(required=False, default=False)
+
+
 class ReminderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reminder

@@ -5,6 +5,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const detailsEl = document.getElementById('details');
 
     const API_BASE = 'http://localhost:8000';
+    const APPLICATION_STATUSES = [
+        'Applied',
+        'Interviewing',
+        'Round 2',
+        'Offer',
+        'Rejected',
+        'Withdrawn'
+    ];
     let lastDetails = null;
 
     function setStatus(message, isError = false) {
@@ -27,7 +35,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function renderLoginForm() {
+    function renderStatusOptions(selectedStatus) {
+        return APPLICATION_STATUSES.map((status) =>
+            `<option value="${status}"${status === selectedStatus ? ' selected' : ''}>${status}</option>`
+        ).join('');
+    }
+
+    function renderLoginForm(onSuccess = () => renderSaveForm(lastDetails)) {
         detailsEl.innerHTML = '';
         const form = document.createElement('form');
         form.id = 'extension-login-form';
@@ -41,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <input type="password" name="password" placeholder="Password" required />
             </div>
             <div class="inline-actions">
-                <button type="submit" class="primary">Log in to save</button>
+                <button type="submit" class="primary">Log in to Career Paths</button>
             </div>
             <div id="save-status" class="save-status hidden"></div>
         `;
@@ -89,7 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 status.textContent = 'Login successful.';
                 status.classList.remove('error');
                 status.classList.add('success');
-                renderSaveForm(lastDetails);
+                onSuccess();
             } catch (err) {
                 console.error('Extension login failed:', err);
                 status.textContent = err.message || 'Login failed. Please try again.';
@@ -137,10 +151,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="field-row">
                 <label>Status</label>
                 <select name="status">
-                    <option value="Applied" selected>Applied</option>
-                    <option value="Interview">Interview</option>
-                    <option value="Offer">Offer</option>
-                    <option value="Rejected">Rejected</option>
+                    ${renderStatusOptions('Applied')}
                 </select>
             </div>
             <div class="field-row"><label>Date Applied</label><input type="date" name="date_applied" value="${(details.date_applied || new Date().toISOString().slice(0, 10))}" /></div>
@@ -231,10 +242,192 @@ document.addEventListener('DOMContentLoaded', () => {
         detailsEl.classList.remove('hidden');
     }
 
+    function showNoStatusUpdate() {
+        questionEl.classList.add('hidden');
+        actionsEl.classList.add('hidden');
+        detailsEl.textContent = 'No status change made.';
+        detailsEl.classList.remove('hidden');
+        setStatus('Status check canceled.');
+    }
+
+    function previewWorkdayStatus(details) {
+        getToken().then((token) => {
+            if (!token) {
+                renderLoginForm(() => previewWorkdayStatus(details));
+                return;
+            }
+
+            setStatus('Checking the saved application...');
+            chrome.runtime.sendMessage(
+                { type: 'PREVIEW_WORKDAY_STATUS', payload: details },
+                (response) => {
+                    if (chrome.runtime.lastError) {
+                        setStatus(chrome.runtime.lastError.message, true);
+                        questionEl.classList.add('hidden');
+                        actionsEl.classList.add('hidden');
+                        detailsEl.textContent = chrome.runtime.lastError.message;
+                        return;
+                    }
+
+                    if (!response?.statusUpdateOk) {
+                        const message = response?.error || 'Could not find the saved application.';
+                        setStatus(message, true);
+                        questionEl.classList.add('hidden');
+                        actionsEl.classList.add('hidden');
+                        const identity = [
+                            details.application_requisition_id &&
+                                `Requisition ID detected: ${details.application_requisition_id}`,
+                            details.application_job_url &&
+                                `Posting URL detected: ${details.application_job_url}`
+                        ].filter(Boolean);
+                        detailsEl.textContent = [message, ...identity].join('\n');
+                        return;
+                    }
+
+                    renderStatusUpdateForm(details, response);
+                }
+            );
+        });
+    }
+
+    function renderStatusUpdateForm(details, preview) {
+        questionEl.classList.add('hidden');
+        actionsEl.classList.add('hidden');
+        detailsEl.replaceChildren();
+        detailsEl.classList.remove('hidden');
+
+        const savedStatus = document.createElement('div');
+        savedStatus.className = 'status-summary saved-status';
+        const savedLabel = document.createElement('span');
+        savedLabel.className = 'status-label';
+        savedLabel.textContent = 'Saved status';
+        const savedValue = document.createElement('strong');
+        savedValue.className = 'status-value saved-value';
+        savedValue.textContent = preview.current_status;
+        savedStatus.append(savedLabel, savedValue);
+
+        const detectedStatus = document.createElement('div');
+        detectedStatus.className = 'status-summary detected-status';
+        const detectedLabel = document.createElement('span');
+        detectedLabel.className = 'status-label';
+        detectedLabel.textContent = 'Workday detected';
+        const detectedStage = document.createElement('span');
+        detectedStage.className = 'detected-stage';
+        detectedStage.textContent = details.application_status_text || details.application_status;
+        const detectedValue = document.createElement('strong');
+        detectedValue.className = 'status-value detected-value';
+        detectedValue.textContent = `Mapped to ${preview.detected_status}`;
+        detectedStatus.append(detectedLabel, detectedStage, detectedValue);
+        detailsEl.append(savedStatus, detectedStatus);
+
+        const form = document.createElement('form');
+        form.className = 'status-update-form';
+
+        const label = document.createElement('label');
+        label.htmlFor = 'application-status';
+        label.textContent = 'Status to save';
+
+        const select = document.createElement('select');
+        select.id = 'application-status';
+        select.className = 'form-input';
+        select.innerHTML = renderStatusOptions(preview.detected_status);
+        select.value = preview.detected_status;
+
+        const buttons = document.createElement('div');
+        buttons.className = 'inline-actions';
+        const saveButton = document.createElement('button');
+        saveButton.type = 'submit';
+        saveButton.className = 'primary';
+        saveButton.textContent = 'Update status';
+        const cancelButton = document.createElement('button');
+        cancelButton.type = 'button';
+        cancelButton.className = 'secondary';
+        cancelButton.textContent = 'Cancel';
+        buttons.append(saveButton, cancelButton);
+        form.append(label, select, buttons);
+        detailsEl.appendChild(form);
+
+        setStatus(
+            preview.would_change
+                ? 'Workday and saved statuses differ.'
+                : 'Workday and saved statuses already match.'
+        );
+
+        cancelButton.addEventListener('click', showNoStatusUpdate);
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            getToken().then((token) => {
+                if (!token) {
+                    renderLoginForm(() => renderStatusUpdateForm(details, preview));
+                    return;
+                }
+
+                setStatus('Updating the saved application...');
+                chrome.runtime.sendMessage(
+                    {
+                        type: 'SYNC_WORKDAY_STATUS',
+                        payload: { ...details, application_status: select.value }
+                    },
+                    (response) => {
+                        if (chrome.runtime.lastError) {
+                            setStatus(chrome.runtime.lastError.message, true);
+                            return;
+                        }
+                        if (!response?.statusUpdateOk) {
+                            setStatus(response?.error || 'Status update failed.', true);
+                            return;
+                        }
+
+                        savedValue.textContent = response.status;
+                        if (response.changed) {
+                            setStatus(`Status updated: ${response.previous_status} → ${response.status}`);
+                        } else {
+                            setStatus(`Status is already ${response.status}.`);
+                        }
+                    }
+                );
+            });
+        });
+    }
+
     function updateUI(resp) {
         lastDetails = resp || null;
+
+        if (resp?.application_tracking_page) {
+            detailsEl.classList.remove('hidden');
+
+            if (!resp.application_status) {
+                setStatus('No supported application stage detected.', true);
+                detailsEl.textContent = 'Open a Workday application details page with a recognizable status.';
+                questionEl.classList.add('hidden');
+                actionsEl.classList.add('hidden');
+                return;
+            }
+
+            if (!resp.application_requisition_id && !resp.application_job_url) {
+                setStatus('Could not identify this saved job.', true);
+                detailsEl.textContent = 'The page did not include a requisition ID or job URL.';
+                questionEl.classList.add('hidden');
+                actionsEl.classList.add('hidden');
+                return;
+            }
+
+            setStatus('Workday application portal detected.');
+            questionEl.textContent = 'Update the saved application status from Workday?';
+            questionEl.classList.remove('hidden');
+            actionsEl.classList.remove('hidden');
+            detailsEl.textContent =
+                `Detected Workday stage: ${resp.application_status_text || resp.application_status} (${resp.application_status})\n` +
+                `Requisition ID: ${resp.application_requisition_id || 'not found'}`;
+            document.getElementById('confirm').textContent = 'Yes';
+            document.getElementById('cancel').textContent = 'No';
+            document.getElementById('confirm').onclick = () => previewWorkdayStatus(resp);
+            document.getElementById('cancel').onclick = showNoStatusUpdate;
+            return;
+        }
+
         if (!resp || !resp.supported) {
-            statusEl.textContent = 'Unsupported';
+            setStatus('Open a Workday page and click the extension.', true);
             statusEl.classList.add('unsupported');
             statusEl.classList.remove('supported');
             questionEl.classList.add('hidden');
@@ -246,35 +439,31 @@ document.addEventListener('DOMContentLoaded', () => {
         statusEl.textContent = 'Supported (Workday)';
         statusEl.classList.add('supported');
         statusEl.classList.remove('unsupported');
+        questionEl.textContent = 'Are you applying to this job?';
         questionEl.classList.remove('hidden');
         actionsEl.classList.remove('hidden');
         detailsEl.classList.add('hidden');
+        document.getElementById('confirm').textContent = 'Yes';
+        document.getElementById('cancel').textContent = 'No';
+        document.getElementById('confirm').onclick = () => renderSaveForm(resp);
+        document.getElementById('cancel').onclick = showSkip;
     }
 
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         const tabId = tabs?.[0]?.id;
-        if (!tabId) {
+        if (tabId === undefined) {
             updateUI(null);
             return;
         }
 
-        chrome.runtime.sendMessage({ type: 'GET_LAST_DETECTION', tabId }, (resp) => {
-            if (resp) {
-                updateUI(resp);
-                document.getElementById('confirm').onclick = () => renderSaveForm(resp);
-                document.getElementById('cancel').onclick = () => showSkip();
+        setStatus('Checking the current Workday page...');
+        chrome.tabs.sendMessage(tabId, { type: 'RUN_DETECTION' }, { frameId: 0 }, (resp) => {
+            if (chrome.runtime.lastError) {
+                updateUI(null);
                 return;
             }
 
-            chrome.tabs.sendMessage(tabId, { type: 'RUN_DETECTION' }, () => {
-                setTimeout(() => {
-                    chrome.runtime.sendMessage({ type: 'GET_LAST_DETECTION', tabId }, (newResp) => {
-                        updateUI(newResp);
-                        document.getElementById('confirm').onclick = () => renderSaveForm(newResp);
-                        document.getElementById('cancel').onclick = () => showSkip();
-                    });
-                }, 300);
-            });
+            updateUI(resp);
         });
     });
 });

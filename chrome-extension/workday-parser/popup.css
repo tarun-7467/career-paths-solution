@@ -64,6 +64,10 @@ body {
     color: var(--warning);
 }
 
+#status.error {
+    color: var(--danger);
+}
+
 #question {
     font-size: 13px;
     font-weight: 600;
@@ -76,6 +80,10 @@ body {
     display: flex;
     gap: 8px;
     margin-bottom: 12px;
+}
+
+#actions.hidden {
+    display: none;
 }
 
 button {
@@ -104,12 +112,94 @@ button.secondary {
     font-size: 12px;
     line-height: 1.6;
     color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.status-summary {
+    margin: 0 0 8px;
+    padding: 9px 10px;
+    border-left: 3px solid;
+    border-radius: 8px;
+}
+
+.status-label {
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.saved-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-left-color: #2563eb;
+    background: #eff6ff;
+}
+
+.detected-status {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 5px 8px;
+    border-left-color: #16a34a;
+    background: #f0fdf4;
+}
+
+.detected-status .status-label {
+    grid-column: 1 / -1;
+}
+
+.detected-stage {
+    align-self: center;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.status-value {
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.saved-value {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.detected-value {
+    background: #dcfce7;
+    color: #166534;
 }
 
 #job-form {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.status-update-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.status-update-form label {
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.status-update-form select {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+    background: white;
 }
 
 .field-row {
